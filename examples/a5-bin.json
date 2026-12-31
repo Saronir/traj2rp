@@ -1,0 +1,23 @@
+{
+  "schema": "traj2rp.case.v1",
+  "reference_plan": "reference.dcm",
+  "fraction_group_number": 1,
+  "beams": [
+    {
+      "beam_number": 1,
+      "trajectory": "logs/beam_0001.bin"
+    },
+    {
+      "beam_number": 2,
+      "trajectory": "logs/beam_0002.bin"
+    },
+    {
+      "beam_number": 3,
+      "trajectory": "logs/beam_0003.bin"
+    },
+    {
+      "beam_number": 4,
+      "trajectory": "logs/beam_0004.bin"
+    }
+  ]
+}

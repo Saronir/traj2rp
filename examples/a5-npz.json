@@ -1,0 +1,23 @@
+{
+  "schema": "traj2rp.case.v1",
+  "reference_plan": "reference.dcm",
+  "fraction_group_number": 1,
+  "beams": [
+    {
+      "beam_number": 1,
+      "trajectory": "srs_constancy/couch_0/trajectory.npz"
+    },
+    {
+      "beam_number": 2,
+      "trajectory": "srs_constancy/couch_45/trajectory.npz"
+    },
+    {
+      "beam_number": 3,
+      "trajectory": "srs_constancy/couch_315/trajectory.npz"
+    },
+    {
+      "beam_number": 4,
+      "trajectory": "srs_constancy/couch_270/trajectory.npz"
+    }
+  ]
+}

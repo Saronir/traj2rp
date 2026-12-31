@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pydicom
+from test_dose_references import with_references
 
 from traj2rp.cli import main
 from traj2rp.conversion import convert, match_directory, output_folder, unique_assignment
@@ -121,6 +122,45 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(len(uids), 4)
         self.assertTrue(all(digest(p) == h for p, h in originals.items()))
         self.assertEqual(output_folder(self.plan, None), self.root / "rp-pair-2")
+
+    def test_pair_preserves_links_and_log_metersets_independently(self):
+        src = with_references(pydicom.dcmread(self.plan))
+        save_research_dicom(src, self.plan)
+        before = digest(self.plan)
+        kept = self.machine(*self.flags)
+        self.assertTrue(kept["ok"], kept)
+        self.assertEqual(kept["dose_references"]["references"], 2)
+        self.assertEqual(kept["dose_references"]["beam_uid_links"], 3)
+        previous = self.machine(*self.flags, "--omit-dose-references")
+        self.assertTrue(previous["ok"], previous)
+        self.assertEqual(previous["dose_references"]["mode"], "omit")
+        for kind in ("actual", "expected"):
+            new = pydicom.dcmread(kept[kind + "_rp"])
+            old = pydicom.dcmread(previous[kind + "_rp"])
+            self.assertNotIn("DoseReferenceSequence", old)
+            self.assertEqual(new.BeamSequence, old.BeamSequence)
+            self.assertEqual(new.PatientSetupSequence, old.PatientSetupSequence)
+            self.assertNotEqual(new.SOPInstanceUID, old.SOPInstanceUID)
+            self.assertNotEqual(new.SeriesInstanceUID, old.SeriesInstanceUID)
+            refs = new.FractionGroupSequence[0].ReferencedBeamSequence
+            self.assertAlmostEqual(sum(float(r.BeamMeterset) for r in refs), kept[kind + "_mu"])
+            for ref, orig in zip(refs, src.FractionGroupSequence[0].ReferencedBeamSequence):
+                self.assertEqual(
+                    ref.get("ReferencedDoseReferenceUID"), orig.get("ReferencedDoseReferenceUID")
+                )
+                if "ReferencedDoseReferenceUID" in ref:
+                    del ref.ReferencedDoseReferenceUID
+            del new.FractionGroupSequence[0].ReferencedDoseReferenceSequence
+            self.assertEqual(new.FractionGroupSequence, old.FractionGroupSequence)
+        self.assertNotEqual(kept["expected_mu"], kept["actual_mu"])
+        self.assertEqual(digest(self.plan), before)
+
+    def test_broken_reference_stops_pair(self):
+        src = with_references(pydicom.dcmread(self.plan))
+        del src.DoseReferenceSequence[0].DoseReferenceUID
+        save_research_dicom(src, self.plan)
+        self.assertIn("unresolved", self.machine(*self.flags)["error"])
+        self.assertFalse(self.dest.exists())
 
     def test_equal_mu_needs_geometry(self):
         ds = pydicom.dcmread(self.plan)

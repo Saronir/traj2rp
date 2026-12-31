@@ -8,7 +8,16 @@ from .parse_rtplan import indexed, validate_plan
 from .validate_rtplan import validate_beam, validate_common
 
 
-def validate_full(ds, mapped_by_beam, kind, fraction_group, source, *, missing_type2=None):
+def validate_full(
+    ds,
+    mapped_by_beam,
+    kind,
+    fraction_group,
+    source,
+    *,
+    missing_type2=None,
+    preserve_dose_references=True,
+):
     beams, groups = validate_plan(ds)
     src_beams, src_groups = validate_plan(source)
     if set(groups) != {fraction_group} or fraction_group not in src_groups:
@@ -20,7 +29,9 @@ def validate_full(ds, mapped_by_beam, kind, fraction_group, source, *, missing_t
         raise ValueError("Source, mapped, reconstructed and fraction reference beam sets differ")
     if int(group.NumberOfFractionsPlanned) != 1 or int(group.NumberOfBeams) != len(beams):
         raise ValueError("Expected one reconstructed fraction with all selected beams")
-    validate_common(ds, source, missing_type2=missing_type2)
+    refs_summary = validate_common(
+        ds, source, missing_type2=missing_type2, preserve_dose_references=preserve_dose_references
+    )
     setup = indexed(ds.get("PatientSetupSequence", []), "PatientSetupNumber")
     src_setup = indexed(source.get("PatientSetupSequence", []), "PatientSetupNumber")
     report = {
@@ -31,6 +42,7 @@ def validate_full(ds, mapped_by_beam, kind, fraction_group, source, *, missing_t
         "fraction_group_number": fraction_group,
         "beam_count": len(beams),
         "fractions": 1,
+        "dose_references": refs_summary,
         "beams": {},
     }
     totals = []

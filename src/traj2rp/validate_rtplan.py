@@ -5,10 +5,11 @@ from __future__ import annotations
 import numpy as np
 
 from .coordinate_transform import circular_delta, device_keys
+from .dose_references import validate_references
 from .parse_rtplan import read_beam, validate_plan
 
 
-def validate_common(ds, source=None, *, missing_type2=None):
+def validate_common(ds, source=None, *, missing_type2=None, preserve_dose_references=None):
     if ds.get("ApprovalStatus") != "UNAPPROVED" or "RESEARCH" not in str(
         ds.get("RTPlanDescription", "")
     ):
@@ -36,16 +37,7 @@ def validate_common(ds, source=None, *, missing_type2=None):
         for k in ("ReferencedStructureSetSequence", "FrameOfReferenceUID"):
             if source.get(k) != ds.get(k):
                 raise ValueError(f"Template association changed: {k}")
-    for e in ds.iterall():
-        if e.tag.is_private or e.keyword in (
-            "DoseReferenceSequence",
-            "ReferencedDoseReferenceSequence",
-            "ReferencedDoseSequence",
-            "BeamDose",
-            "BeamDoseSpecificationPoint",
-            "DigitalSignaturesSequence",
-        ):
-            raise ValueError(f"Unexpected private or stale dose element {e.tag}")
+    return validate_references(ds, source, preserve_dose_references)
 
 
 def validate_beam(ds, mapped, kind, beam_number, fraction_group, source=None):

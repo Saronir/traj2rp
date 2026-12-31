@@ -267,14 +267,14 @@ def match_proxy(proxy_path, reference_path, stage):
     proxy.RTPlanDate = proxy.InstanceCreationDate = now.strftime("%Y%m%d")
     proxy.RTPlanTime = proxy.InstanceCreationTime = now.strftime("%H%M%S")
     validate_context(proxy, source, kind, "proxy")
-    validate_full(proxy, arrays, kind, fg, source)
+    validate_full(proxy, arrays, kind, fg, source, preserve_dose_references=False)
     dest = Path(stage) / f"RP_RESEARCH_TPS_PROXY_{kind}_matched.dcm"
     save_research_dicom(proxy, dest)
     if _raw_sequences(dest) != raw:
         raise ValueError("Beam, setup or fraction group encoding changed")
     written = read_plan(dest)
     validate_context(written, source, kind, "proxy")
-    check = validate_full(written, arrays, kind, fg, source)
+    check = validate_full(written, arrays, kind, fg, source, preserve_dose_references=False)
     if before != [digest(p) for p in (proxy_path, reference_path)]:
         raise ValueError("Input changed during association")
     report = {

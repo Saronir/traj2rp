@@ -116,7 +116,7 @@ def output_folder(plan, out):
     return out
 
 
-def convert(plan, folder, *, review, out=None, group=None):
+def convert(plan, folder, *, review, out=None, group=None, preserve_dose_references=True):
     """Review both channels together. Publish both checked plans or neither.
 
     The review callback must explicitly confirm the phantom context, experimental
@@ -130,7 +130,7 @@ def convert(plan, folder, *, review, out=None, group=None):
     if os.path.lexists(dest):
         raise ValueError("Output exists. Omit --out for a fresh folder or choose another path.")
     case, matched = match_directory(plan, folder, group)
-    runs = build_channels(case, CHANNELS)
+    runs = build_channels(case, CHANNELS, preserve_dose_references=preserve_dose_references)
     if any(run.review["sha256"] != matched for run in runs.values()):
         raise ValueError("Inputs changed during beam assignment. Check files and retry.")
     reviews = {kind: run.review for kind, run in runs.items()}

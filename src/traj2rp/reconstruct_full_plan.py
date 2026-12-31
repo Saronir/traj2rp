@@ -9,6 +9,7 @@ from . import __version__
 from .compare_joint_mappings import candidate_id, combine
 from .compare_plan_log import compare
 from .coordinate_transform import prepare
+from .dose_references import reference_metadata
 from .inputs import read_trajectory
 from .parse_rtplan import indexed, read_beam, validate_plan
 from .reconstruct_rtplan import check_source_identity, create_plan, digest, template_parameters
@@ -33,7 +34,9 @@ def beam_order(source, fg, paths):
     return list(refs)
 
 
-def compose_full(source, fg, order, plans, metadata, mapped, kind):
+def compose_full(
+    source, fg, order, plans, metadata, mapped, kind, *, preserve_dose_references=True
+):
     """Reuse the single-beam writer, then assemble all selected beam sequences and references."""
     pieces = []
     for n in order:
@@ -56,6 +59,7 @@ def compose_full(source, fg, order, plans, metadata, mapped, kind):
     plan.BeamSequence = Sequence(all_beams)
     plan.FractionGroupSequence[0].ReferencedBeamSequence = Sequence(all_refs)
     plan.FractionGroupSequence[0].NumberOfBeams = len(all_beams)
+    reference_metadata(source, fg, preserve_dose_references).apply(plan)
     if setups:
         plan.PatientSetupSequence = Sequence(list(setups.values()))
     plan.SOPInstanceUID = generate_uid()

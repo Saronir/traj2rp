@@ -13,6 +13,24 @@ Use a corresponding, authorized nonclinical phantom delivery. Keep files local a
 | Optional baseline | Previously associated unapproved research RP for the same reference, grid and channel | Used by replay to check numerical reproducibility |
 | External imaging | CT and the RP's referenced RTSTRUCT | Managed separately for image association and dose evaluation. Neither file is read by the converter |
 
+## Dose reference metadata
+
+For a one-fraction research reconstruction, the writer uses a field list. It never copies a reference sequence wholesale. The source plan, frame and RTSTRUCT association must remain the same. No RTSTRUCT is opened, so the program cannot confirm ROI existence or point location inside a phantom.
+
+| Source location | Preserved by default |
+|---|---|
+| Plan `DoseReferenceSequence` | Original number, optional UID and description, reference type and structure type. `COORDINATES` keeps three finite patient coordinates. `POINT` and `VOLUME` keep the referenced ROI number. `SITE` has no copied location. |
+| Selected fraction group | Each explicit `ReferencedDoseReferenceNumber` in the group's own reference sequence. |
+| Group's referenced beams | The original `ReferencedDoseReferenceUID` by `ReferencedBeamNumber` when present and resolvable. The meterset comes from the chosen log channel. |
+
+An OAR stays an OAR. No link is inferred from sequence order, coordinates or a single available reference. When no definitions or links exist, the output has none. Duplicate reference numbers or UIDs, unsupported reference types, missing required locations or dangling retained links stop the run. The review and readback report counts without reference text or identifiers.
+
+The writer omits prescription text and doses, prior doses, delivery limits, optimization constraints, beam doses and their types, alternate beam doses, verification doses, control-point dose references and coefficients, private fields and links to old dose objects. The retired `BeamDoseSpecificationPoint` is omitted. The source point remains in the plan-level definition when encoded as `COORDINATES`. A dose coefficient depends on the dose calculation. A normalized MU weight cannot replace it.
+
+The optional `--omit-dose-references` flag on `convert`, `preview` or `replay` selects the previous output behavior. For a reviewed export the setting comes from the new review. Regenerate reviews made with earlier versions. Replay also accepts a reference-free historical baseline. If a baseline carries reference metadata, it must agree with the source. Legacy `match` continues to require unchanged fraction-group bytes and does not add links.
+
+See DICOM PS3.3 [RT Prescription](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.8.10.html), [RT Fraction Scheme](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.8.13.html) and [Cumulative Dose Reference Coefficient](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.8.14.7.html).
+
 ## Assigning binary logs with convert
 
 Supply the original RP and a directory for just one acquisition. The search is recursive, ignores unrelated extensions and does not follow directory symlinks below that directory. The number of files must equal the number of referenced beams. The tool rejects duplicate bytes and inconsistent log identifiers. Header identifiers remain in memory because the reference can be de-identified.

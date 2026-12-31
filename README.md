@@ -1,4 +1,4 @@
-# traj2rp 0.2.0
+# traj2rp 0.3.0
 
 Build two one-fraction DICOM RT Plans from the expected and actual channels of matched trajectory logs for offline phantom research. Each proxy uses the reference plan's normalized MU control points. The separate preview and replay workflows also retain the full mapped arrays.
 
@@ -23,6 +23,10 @@ The command creates **`rp-pair/` beside the original RP** and prints the full ou
 | `conversion.json` | Assignment by beam and file hash, input and output checksums, findings and per-channel numeric readback |
 
 Both RPs contain **one fraction**. Compare per fraction. The two plans inherit the reference patient, study, frame and RTSTRUCT association, with separate new series and instance UIDs. The command reads the logs in place, computes both channels, then publishes both files only after both pass readback. It needs no case JSON, baseline, helper script or separate match step. No dose calculation or import is performed.
+
+**Dose references in 0.3.0.** The same command now preserves reference identity and location, the selected group's explicit reference numbers, and each beam's existing link to a reference UID. Both plans use their own logged MU. No beam doses, dose coefficients, prescription, dose limits or RT Dose links are copied. The conversion report gives counts for both readbacks. Reference descriptions and UIDs can identify local data. Keep the RPs private.
+
+For the previous metadata behavior, append `--omit-dose-references` to `convert`. Compare the two runs in separate folders. See [reference fields](docs/INPUTS.md#dose-reference-metadata) and the [A5 import check](docs/A5.md#check-the-imported-reference). Restoring these links does not establish that a TPS retained the MU or calculated absolute dose.
 
 The search includes subfolders and case-insensitive `.bin` extensions. It uses MU and geometry, independent of filenames or ordering. Extra, missing, duplicate, incompatible or ambiguously matched logs stop conversion. Choose one delivery folder. If the plan has multiple fraction groups, select one with `--group N`. The matching algorithm cannot establish the acquisition date or fraction identity. The terminal shows local filenames, so keep its output private.
 
@@ -100,7 +104,7 @@ The demo uses generated records, a fictitious machine and a placeholder RTSTRUCT
 python -m traj2rp match --proxy old_proxy.dcm --reference reference.dcm --out matched --confirm-phantom
 ```
 
-This accepts only the toolkit's labelled, unapproved original-grid research proxies. It checks the common beam geometry and setup, writes new series and SOP instance UIDs, verifies the association and requires identical encoded beam, setup and fraction-group sequences. It cannot establish the source log or absolute registration from two RPs alone.
+This legacy command accepts only the toolkit's labelled, unapproved original-grid research proxies without dose references. Use `convert` with the original RP and logs to rebuild a pair with references. It checks the common beam geometry and setup, writes new series and SOP instance UIDs, verifies the association and requires identical encoded beam, setup and fraction-group sequences. It cannot establish the source log or absolute registration from two RPs alone.
 
 ### Interpret the output
 

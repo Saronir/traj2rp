@@ -17,6 +17,7 @@ import pydicom
 from . import __version__
 from .association import require_arc, validate_context
 from .coordinate_transform import read_profile
+from .dose_references import reference_metadata
 from .inputs import PROFILE, Case, dump, json_file, parse_case, read_plan, reference
 from .parse_rtplan import validate_plan
 from .reconstruct_full_plan import compose_full, prepare_full
@@ -64,15 +65,23 @@ class Run:
     selected: dict
     full: dict
     review: dict
+    preserve_dose_references: bool
 
     def unchanged(self):
         if self.case.fingerprints() != self.review["sha256"]:
             raise ValueError("Inputs changed during the run")
 
-    def validate(self, rp):
+    def validate(self, rp, *, baseline=False):
         kind, grid = self.review["kind"], self.review["grid"]
         validate_context(rp, self.source, kind, grid)
-        return validate_full(rp, self.selected, kind, self.case.group, self.source)
+        return validate_full(
+            rp,
+            self.selected,
+            kind,
+            self.case.group,
+            self.source,
+            preserve_dose_references=None if baseline else self.preserve_dose_references,
+        )
 
     def write_review(self, stage):
         """Keep the toolkit v1 map format usable by the original offline tools."""
@@ -97,7 +106,14 @@ class Run:
     def write_rp(self, stage, *, used_uids=None):
         kind, grid = self.review["kind"], self.review["grid"]
         ds = compose_full(
-            self.source, self.case.group, self.order, self.plans, self.metadata, self.selected, kind
+            self.source,
+            self.case.group,
+            self.order,
+            self.plans,
+            self.metadata,
+            self.selected,
+            kind,
+            preserve_dose_references=self.preserve_dose_references,
         )
         if grid == "proxy":
             ds.RTPlanLabel = f"LOG_{kind[0].upper()}_TPS_PROXY"
@@ -115,6 +131,8 @@ class Run:
         del ds
         written = read_plan(dest)
         check = self.validate(written)
+        if check["dose_references"] != self.review["dose_references"]:
+            raise ValueError("Dose reference metadata differs from review")
         if used_uids is not None:
             ids = {written.SOPInstanceUID, written.SeriesInstanceUID}
             if used_uids.intersection(ids):
@@ -124,25 +142,38 @@ class Run:
         return {"output": name, "output_sha256": digest(dest), "roundtrip": check}
 
 
-def build(case_path, kind="expected", grid="proxy"):
+def build(case_path, kind="expected", grid="proxy", *, preserve_dose_references=True):
     """Compute one explicitly selected channel, retaining both full-resolution channels."""
-    return build_channels(parse_case(case_path), (kind,), grid)[kind]
+    return build_channels(
+        parse_case(case_path), (kind,), grid, preserve_dose_references=preserve_dose_references
+    )[kind]
 
 
-def build_channels(case, kinds, grid="proxy"):
+def build_channels(case, kinds, grid="proxy", *, preserve_dose_references=True):
     """Run the full joint fit once so both channels share exactly the same inputs."""
     if not set(kinds) <= {"expected", "actual"} or grid not in ("proxy", "full"):
         raise ValueError("Invalid channel or grid")
     hashes = case.fingerprints()
     source = reference(case.plan)
+    refs = reference_metadata(source, case.group, preserve_dose_references)
     profile = read_profile(PROFILE)
     prepared = prepare_full(source, case.group, case.logs, profile)
     return {
-        kind: _select_channel(case, hashes, source, profile, prepared, kind, grid) for kind in kinds
+        kind: _select_channel(
+            case,
+            hashes,
+            source,
+            profile,
+            prepared,
+            kind,
+            grid,
+            refs.summary(preserve_dose_references),
+        )
+        for kind in kinds
     }
 
 
-def _select_channel(case, hashes, source, profile, prepared, kind, grid):
+def _select_channel(case, hashes, source, profile, prepared, kind, grid, reference_summary):
     order, plans, meta, raw, reports, _, joint = prepared
     fractions = int(validate_plan(source)[1][case.group].NumberOfFractionsPlanned)
     if fractions < 1:
@@ -248,6 +279,7 @@ def _select_channel(case, hashes, source, profile, prepared, kind, grid):
         "coordinate_mapping_verified": False,
         "provincial_mc_tested": False,
         "dose_calculated": False,
+        "dose_references": reference_summary,
         "profile": profile["name"],
         "fraction_group": case.group,
         "reference_fractions": fractions,
@@ -267,18 +299,31 @@ def _select_channel(case, hashes, source, profile, prepared, kind, grid):
         "static_geometry": "Original plan isocentre, collimator, couch and table. No log-to-patient translation.",
         "scope": "Offline phantom research only. No dose calculation, physical validation or treatment delivery.",
     }
-    result = Run(case, source, order, plans, meta, raw, selected, full, review)
+    result = Run(
+        case,
+        source,
+        order,
+        plans,
+        meta,
+        raw,
+        selected,
+        full,
+        review,
+        reference_summary["mode"] == "metadata",
+    )
     result.unchanged()
     return result
 
 
-def preview(case_path, out, *, kind="expected", grid="proxy", baseline=None):
+def preview(
+    case_path, out, *, kind="expected", grid="proxy", baseline=None, preserve_dose_references=True
+):
     """Replay is a read-only comparison to an already associated research RP."""
     with publication(out) as stage:
-        r = build(case_path, kind, grid)
+        r = build(case_path, kind, grid, preserve_dose_references=preserve_dose_references)
         if baseline is not None:
             before = digest(baseline)
-            verification = r.validate(read_plan(baseline))
+            verification = r.validate(read_plan(baseline), baseline=True)
             if digest(baseline) != before:
                 raise ValueError("Baseline changed during replay")
             result = {
@@ -314,7 +359,12 @@ def export(
         raise ValueError("Unknown preview format")
     artifacts = saved.pop("artifacts")
     with publication(out) as stage:
-        r = build(case_path, saved["kind"], saved["grid"])
+        mode = saved.get("dose_references", {}).get("mode")
+        if mode not in ("metadata", "omit"):
+            raise ValueError("Missing or invalid dose reference mode. Make a fresh preview.")
+        r = build(
+            case_path, saved["kind"], saved["grid"], preserve_dose_references=mode == "metadata"
+        )
         if dump(saved) != dump(r.review):
             raise ValueError(
                 "Review, inputs, environment or diagnostics changed. Make a fresh preview."

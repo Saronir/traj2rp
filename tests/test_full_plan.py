@@ -29,6 +29,8 @@ def multi_fixture(tmp, counts=None, cp_counts=None, modulated=False):
     source.PatientName = "SYNTHETIC^TEST"
     source.PositionReferenceIndicator = "BB"
     source.RTPlanLabel = "SYNTHETIC"
+    source.DoseReferenceSequence[0].DoseReferenceType = "TARGET"
+    source.DoseReferenceSequence[0].DoseReferenceStructureType = "SITE"
     source.PlanIntent = "VERIFICATION"
     prototype = source.BeamSequence[0]
     source.BeamSequence = Sequence([])

@@ -2,12 +2,12 @@
 
 The wheel is pure Python and includes the coordinate profile. It runs outside a checkout, with no `PYTHONPATH` setting or dependency on the dosimetry toolkit, EGSnrc, a viewer, a GPU, an Eclipse installation or an external DICOM executable. Runtime data stay in local files.
 
-## Upgrade an existing 0.1.0 logs environment
+## Upgrade an existing 0.1.0 or 0.2.0 logs environment
 
 The dependency pins are unchanged. If you have the release wheel, activate the existing environment and run
 
 ```bash
-python -m pip install --no-deps --upgrade ~/Downloads/traj2rp-0.2.0-py3-none-any.whl
+python -m pip install --no-deps --upgrade ~/Downloads/traj2rp-0.3.0-py3-none-any.whl
 python -m traj2rp doctor --logs
 ```
 
@@ -60,7 +60,7 @@ Copy the wheelhouse and requirements directory to the target through an approved
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links wheelhouse -r requirements/logs-py312.txt traj2rp==0.2.0
+.venv/bin/python -m pip install --no-index --find-links wheelhouse -r requirements/logs-py312.txt traj2rp==0.3.0
 .venv/bin/python -m pip check
 .venv/bin/python -m traj2rp doctor --logs
 ```

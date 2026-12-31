@@ -29,6 +29,13 @@ def parser():
             "--out", type=Path, required=True, help="New result directory. No overwrite."
         )
 
+    def references(cmd):
+        cmd.add_argument(
+            "--omit-dose-references",
+            action="store_true",
+            help="Omit reference identities and links as in v0.2.0. Beam doses are always excluded.",
+        )
+
     def confirm(cmd, *, required=True):
         cmd.add_argument(
             "--confirm-phantom",
@@ -55,6 +62,7 @@ def parser():
     q.add_argument("logs", type=Path, help="Directory for one acquisition, including subfolders")
     q.add_argument("--out", type=Path, help="New folder (default rp-pair beside the original RP)")
     q.add_argument("--group", type=int, help="Select if the RP has multiple fraction groups")
+    references(q)
     flags = q.add_argument_group("Noninteractive confirmations after independent review")
     confirm(flags, required=False)
     mapping(flags, required=False)
@@ -78,6 +86,7 @@ def parser():
     ]:
         q = sub(name, help)
         q.add_argument("case", type=Path)
+        references(q)
         if name == "replay":
             q.add_argument(
                 "--baseline",
@@ -168,6 +177,7 @@ def review_pair(a, reviews, logs, folder):
             f"{n:4d}  {row['snapshots']:8d}  {row['planned_mu']:9.3f}  "
             f"{row['expected_mu']:12.6f}  {row['actual_mu']:12.6f}   {name!r}"
         )
+    print_reference_summary(r["dose_references"])
     print(f"Both proxy plans use {r['output_cp']} control points and one fraction each.")
     if r["reference_fractions"] != 1:
         print(f"Reference has {r['reference_fractions']} fractions. Compare per fraction.")
@@ -182,6 +192,17 @@ def review_pair(a, reviews, logs, folder):
         return False
 
 
+def print_reference_summary(summary):
+    if summary["mode"] == "omit":
+        print("Dose reference metadata omitted. No beam doses or prescription copied.")
+    else:
+        print(
+            f"Dose references = {summary['references']} | "
+            f"Beam UID links = {summary['beam_uid_links']} | Group links = {summary['fraction_links']}. "
+            "No beam doses or prescription copied."
+        )
+
+
 def convert_pair(a):
     from .conversion import convert
 
@@ -193,11 +214,19 @@ def convert_pair(a):
 
     if not a.json:
         print("Matching trajectory logs to the reference beams...", flush=True)
-    dest, report = convert(a.reference, a.logs, group=a.group, out=a.out, review=review)
+    dest, report = convert(
+        a.reference,
+        a.logs,
+        group=a.group,
+        out=a.out,
+        review=review,
+        preserve_dose_references=not a.omit_dose_references,
+    )
     channels = report["channels"]
     base = channels["expected"]
     return {
         "beam_count": len(base["beams"]),
+        "dose_references": base["roundtrip"]["dose_references"],
         "snapshots": base["snapshots"],
         "output_cp_per_plan": base["output_cp"],
         "reference_fractions": base["reference_fractions"],
@@ -259,7 +288,12 @@ def execute(a):
         )
     else:
         report = preview(
-            a.case, a.out, kind=a.kind, grid=a.grid, baseline=getattr(a, "baseline", None)
+            a.case,
+            a.out,
+            kind=a.kind,
+            grid=a.grid,
+            baseline=getattr(a, "baseline", None),
+            preserve_dose_references=not a.omit_dose_references,
         )
     keys = (
         "kind",
@@ -273,6 +307,7 @@ def execute(a):
         "positive_mu_touching_nonzero_hold",
         "hold_acknowledgement_required",
         "dicom_written",
+        "dose_references",
         "output",
         "output_sha256",
     )
@@ -318,12 +353,16 @@ def main(argv=None):
             f"Both research RPs passed numeric readback. {result['beam_count']} beams, "
             f"{result['output_cp_per_plan']} control points and one fraction each."
         )
+        print_reference_summary(result["dose_references"])
         print(f"  Expected   {result['expected_rp']}")
         print(f"  Actual     {result['actual_rp']}")
         print(f"  Report     {result['report']}")
     else:
         print(f"traj2rp {__version__} | {a.command} complete | offline phantom research only")
         for key, value in result.items():
+            if key == "dose_references":
+                print_reference_summary(value)
+                continue
             if key == "findings":
                 for line in value:
                     print("  REVIEW | " + line)

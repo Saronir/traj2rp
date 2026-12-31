@@ -1,6 +1,20 @@
 # Release verification
 
-**traj2rp 0.2.0 · 31 December 2026 · offline research software**
+**traj2rp 0.3.0 · 31 December 2026 · offline research software**
+
+## Dose reference metadata in 0.3.0
+
+| Check | Observed result |
+|---|---|
+| Linux, CPython 3.12, pinned logs dependencies | 87 tests passed. A fresh offline wheel installation passed the dependency and binary reader checks. |
+| Core environment with pydicom 3.0.2 | 75 tests passed and 12 binary-reader tests skipped. |
+| Archived phantom expected proxy | Re-encoded the saved CPs with the original verification template in pydicom 2.4.5 and 3.0.2. One coordinate reference and all four explicit beam UID links survived. No beam doses, calculated coefficients or dose limits remained. All 472 CPs and the per-beam MU matched the archived arrays with zero numerical residual on the checked axes. |
+| Synthetic paired conversion | Four generated binary logs with 14,373 snapshots, one coordinate reference, a fraction-group link and four explicit beam links. Both channels passed readback. Enabling metadata left the beam and setup sequences identical to the omission run, and fraction group data agreed after removing the reference links. |
+| Failure tests | Rejected duplicate definitions, broken links, changed reference data, stale doses and misplaced references. A failed pair produced no partial output. Replay accepted a legacy baseline without references. |
+| DICOM IOD checks | dicom-validator 0.9.1 using DICOM 2026e reported no errors on eight test outputs. These covered the archived expected re-encoding in both environments and both large synthetic channels, each with metadata enabled and omitted. |
+
+The earlier matched A5 proxy imported into Eclipse, but the operator reported blank MU fields immediately after import and in the preset dialog. No Eclipse import of 0.3.0 or absolute-dose check was performed here. The archived check uses previously sampled points. The original A5 trajectory logs remain local to the operator. See the [controlled import comparison](A5.md#check-the-imported-reference).
+
 
 ## Paired conversion in 0.2.0
 

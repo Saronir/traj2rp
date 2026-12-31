@@ -7,11 +7,21 @@ Use a corresponding, authorized nonclinical phantom delivery. Keep files local a
 | Input | Required form | How it is used |
 |---|---|---|
 | Reference RT Plan | Conventional DICOM Part 10 RP in the intended study | Defines beam numbers, CP weights, geometry, setup and destination associations |
-| Beam assignment | UTF-8 JSON, schema `traj2rp.case.v1` | Maps the complete selected fraction group to individual log files |
+| Beam assignment | Directory for `convert`, explicit UTF-8 `traj2rp.case.v1` JSON for `preview` and `replay` | Maps the complete selected fraction group to individual log files |
 | Trajectories | One complete VOSTL binary or original parser NPZ and sidecar per beam | Supplies expected and recorded samples with preserved hold and beam-off intervals |
 | Mapping | Packaged `scale3_v5_hd120_joint_experimental.json` | Fixes one candidate coordinate convention. Joint ranking and per-beam checks must agree |
 | Optional baseline | Previously associated unapproved research RP for the same reference, grid and channel | Used by replay to check numerical reproducibility |
 | External imaging | CT and the RP's referenced RTSTRUCT | Managed separately for image association and dose evaluation. Neither file is read by the converter |
+
+## Assigning binary logs with convert
+
+Supply the original RP and a directory for just one acquisition. The search is recursive, ignores unrelated extensions and does not follow directory symlinks below that directory. The number of files must equal the number of referenced beams. The tool rejects duplicate bytes and inconsistent log identifiers. Header identifiers remain in memory because the reference can be de-identified.
+
+The tool screens each candidate pair by expected MU, then applies the same profile checks as the explicit workflow. Those checks include the expected gantry, jaw and MLC trajectories, both channel metersets and static angle agreement. A beam with a single candidate fixes that assignment. The log is removed from the remaining choices. If this cannot resolve the entire group uniquely, the command stops without writing either RP. The complete assignment must pass the joint coordinate check. File order, names, couch folder labels and A5-specific snapshot counts never choose a beam.
+
+The interactive summary includes local filenames. The conversion report stores hashes in place of input paths. It is still private research data. Confirming acknowledges the experimental mapping and any displayed hold findings without modifying the geometry. Both outputs use the original CP grid. Use the explicit workflow for a different representation.
+
+## Explicit manifests
 
 The manifest contains exactly `schema`, `reference_plan`, `fraction_group_number` and `beams`. Each row has `beam_number` and `trajectory`. Use positive integer numbers, the original DICOM BeamNumber rather than an array index, and one path per beam. The package rejects missing, extra, duplicate and byte-identical trajectory assignments. File paths resolve relative to the case file. Use `init` to avoid stale beam lists. Do not pass the old full-plan manifest unchanged. Its schema and working-directory path rules differ.
 

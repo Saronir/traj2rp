@@ -1,6 +1,14 @@
 # Automation and Provincial Monte Carlo
 
-## What can be automated now
+## Paired output in one invocation
+
+Use `python -m traj2rp convert reference.dcm logs` for interactive work. It asks once after both channels are ready for review. Both unapproved proxies and the local `conversion.json` report appear in a fresh directory only after successful readback.
+
+For separately reviewed inputs, `--json convert` never prompts. Noninteractive conversion requires explicit `--confirm-phantom` and `--accept-experimental-mapping`. A positive MU change touching a hold endpoint also requires explicit `--acknowledge-hold` after investigating the indicated beam and channel. Do not automatically retry a failure by adding acknowledgement flags.
+
+The pair report uses `traj2rp.convert.v1`. Under `channels.expected` and `channels.actual`, check `sha256`, `findings`, `hold_acknowledged`, `output_sha256` and `roundtrip`. The CLI JSON returns paths in `expected_rp`, `actual_rp` and `report`. Keep path-bearing output private. Compare against a separate baseline through `replay` when needed.
+
+## Numeric batch workflow
 
 The package exposes a local CLI with separate preparation, review and export. Numeric preview is the best first automation target. It can run without treatment-system credentials. No service, watcher, scheduled task, network transfer or external import is enabled.
 

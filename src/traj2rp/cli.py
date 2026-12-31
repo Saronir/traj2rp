@@ -29,14 +29,35 @@ def parser():
             "--out", type=Path, required=True, help="New result directory. No overwrite."
         )
 
-    def confirm(cmd):
+    def confirm(cmd, *, required=True):
         cmd.add_argument(
             "--confirm-phantom",
             action="store_true",
-            required=True,
+            required=required,
             help="Confirm corresponding phantom inputs and an isolated nonclinical environment",
         )
 
+    def mapping(cmd, *, required=True):
+        cmd.add_argument(
+            "--accept-experimental-mapping",
+            action="store_true",
+            required=required,
+            help="Acknowledge the experimental scale-3 mapping",
+        )
+        cmd.add_argument(
+            "--acknowledge-hold",
+            action="store_true",
+            help="Record review of positive MU at nonzero hold endpoints. No correction is applied.",
+        )
+
+    q = sub("convert", "Match binary logs and write both expected and actual phantom proxy RPs")
+    q.add_argument("reference", type=Path, help="Original verification RP DICOM")
+    q.add_argument("logs", type=Path, help="Directory for one acquisition, including subfolders")
+    q.add_argument("--out", type=Path, help="New folder (default rp-pair beside the original RP)")
+    q.add_argument("--group", type=int, help="Select if the RP has multiple fraction groups")
+    flags = q.add_argument_group("Noninteractive confirmations after independent review")
+    confirm(flags, required=False)
+    mapping(flags, required=False)
     q = sub("doctor", "Check imports in the active Python environment")
     q.add_argument("--logs", action="store_true", help="Also load the pinned binary reader")
     q = sub("demo", "Create synthetic research inputs only, without any patient or treatment data")
@@ -81,17 +102,7 @@ def parser():
     q.add_argument("case", type=Path)
     q.add_argument("--review", type=Path, required=True, help="Directory from preview or replay")
     confirm(q)
-    q.add_argument(
-        "--accept-experimental-mapping",
-        action="store_true",
-        required=True,
-        help="Acknowledge the experimental scale-3 mapping",
-    )
-    q.add_argument(
-        "--acknowledge-hold",
-        action="store_true",
-        help="Record review of positive MU at nonzero hold endpoints. No correction is applied.",
-    )
+    mapping(q)
     destination(q)
     q = sub(
         "match",
@@ -104,11 +115,113 @@ def parser():
     return p
 
 
+def pair_findings(reviews):
+    """Group related findings by beam so the operator sees sizes before confirming."""
+    for kind, channel in reviews.items():
+        for number, row in channel["beams"].items():
+            notes = []
+            if amount := row["positive_mu_touching_nonzero_hold"]:
+                notes.append(f"{amount:.9g} MU adjacent to hold")
+            for field, label in (("geometry", "raw"), ("output_geometry", "proxy")):
+                if row[field]["negative_leaf_gap_count"]:
+                    gap = row[field]["minimum_leaf_gap_mm"]
+                    notes.append(f"minimum {label} MLC gap {gap:.6g} mm")
+            if amount := row["proxy"]["raw_opposite_direction_positive_mu"]:
+                notes.append(f"{amount:.9g} MU in raw gantry reversal approximated by proxy")
+            if notes:
+                yield f"{kind} | Beam {number} | " + ", ".join(notes)
+
+
+def review_pair(a, reviews, logs, folder):
+    """One local review for the pair. Never prompt on a machine-readable stream."""
+    hold = any(r["hold_acknowledgement_required"] for r in reviews.values())
+    confirmed = a.confirm_phantom and a.accept_experimental_mapping
+    if confirmed and (not hold or a.acknowledge_hold):
+        if not a.json:
+            for msg in pair_findings(reviews):
+                print("  " + msg)
+        return True
+    if a.json or not sys.stdin.isatty() or not sys.stdout.isatty():
+        if not confirmed:
+            raise ValueError(
+                "Run convert in an interactive terminal without --json to review both plans. "
+                "Noninteractive use requires --confirm-phantom and --accept-experimental-mapping."
+            )
+        affected = [
+            f"{kind} beam {n} ({row['positive_mu_touching_nonzero_hold']:.9g} MU)"
+            for kind, r in reviews.items()
+            for n, row in r["beams"].items()
+            if row["positive_mu_touching_nonzero_hold"] > 0
+        ]
+        raise ValueError(
+            "Review positive MU touching hold endpoints before --acknowledge-hold. "
+            + ", ".join(affected)
+        )
+
+    r = reviews["expected"]
+    print("\nCheck the log assignments against the phantom delivery record.")
+    print("Beam   Samples    Plan MU   Expected MU     Actual MU   Local file")
+    for n, path in logs.items():
+        row = r["beams"][str(n)]
+        name = str(path.relative_to(folder))
+        print(
+            f"{n:4d}  {row['snapshots']:8d}  {row['planned_mu']:9.3f}  "
+            f"{row['expected_mu']:12.6f}  {row['actual_mu']:12.6f}   {name!r}"
+        )
+    print(f"Both proxy plans use {r['output_cp']} control points and one fraction each.")
+    if r["reference_fractions"] != 1:
+        print(f"Reference has {r['reference_fractions']} fractions. Compare per fraction.")
+    for msg in pair_findings(reviews):
+        print("  " + msg)
+    print("Confirm matching phantom inputs, isolated research use and experimental mapping.")
+    if hold:
+        print("Continuing acknowledges the hold findings. The samples remain unchanged.")
+    try:
+        return input("Confirm and write both RPs? [y/N] ").strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def convert_pair(a):
+    from .conversion import convert
+
+    def review(reviews, logs, folder):
+        accepted = review_pair(a, reviews, logs, folder)
+        if accepted and not a.json:
+            print("Writing and checking both RPs...", flush=True)
+        return accepted
+
+    if not a.json:
+        print("Matching trajectory logs to the reference beams...", flush=True)
+    dest, report = convert(a.reference, a.logs, group=a.group, out=a.out, review=review)
+    channels = report["channels"]
+    base = channels["expected"]
+    return {
+        "beam_count": len(base["beams"]),
+        "snapshots": base["snapshots"],
+        "output_cp_per_plan": base["output_cp"],
+        "reference_fractions": base["reference_fractions"],
+        "reconstructed_fractions": 1,
+        "expected_mu": channels["expected"]["selected_mu"],
+        "actual_mu": channels["actual"]["selected_mu"],
+        "expected_rp": str(dest / channels["expected"]["output"]),
+        "actual_rp": str(dest / channels["actual"]["output"]),
+        "report": str(dest / "conversion.json"),
+        "numeric_readback_passed": all(
+            r["roundtrip"]["numeric_roundtrip_passed"] for r in channels.values()
+        ),
+        "dicom_written": True,
+        "findings": [f"{kind} | {msg}" for kind, r in channels.items() for msg in r["findings"]],
+    }
+
+
 def execute(a):
     from .association import match_proxy
     from .inputs import init_case, log_backend
     from .workflow import environment, export, preview, publication
 
+    if a.command == "convert":
+        return convert_pair(a)
     if a.command == "doctor":
         if a.logs:
             log_backend()
@@ -200,6 +313,14 @@ def main(argv=None):
         return 1
     if a.json:
         print(json.dumps({"ok": True, "command": a.command, **result}, allow_nan=False))
+    elif a.command == "convert":
+        print(
+            f"Both research RPs passed numeric readback. {result['beam_count']} beams, "
+            f"{result['output_cp_per_plan']} control points and one fraction each."
+        )
+        print(f"  Expected   {result['expected_rp']}")
+        print(f"  Actual     {result['actual_rp']}")
+        print(f"  Report     {result['report']}")
     else:
         print(f"traj2rp {__version__} | {a.command} complete | offline phantom research only")
         for key, value in result.items():

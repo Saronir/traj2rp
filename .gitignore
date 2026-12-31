@@ -43,3 +43,6 @@ match.json
 export.json
 summary.json
 .build/
+rp-pair*/
+conversion.json
+a5-local.json

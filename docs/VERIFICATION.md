@@ -1,10 +1,28 @@
 # Release verification
 
-**traj2rp 0.1.0 · 31 December 2026 · offline research software**
+**traj2rp 0.2.0 · 31 December 2026 · offline research software**
+
+## Paired conversion in 0.2.0
+
+The new `convert` command uses the existing profile and paired log channels to write two separate one-fraction proxy RPs. The logs and reference plan remain in place. A console confirmation covers the phantom inputs, experimental mapping and displayed hold findings. The existing preview, replay, export and match commands are available independently.
+
+| Check | Observed result |
+|---|---|
+| Linux x86-64, CPython 3.12.16 | An isolated environment with the pinned binary reader upgraded from the 0.1.0 wheel to 0.2.0 without changing dependencies. All 78 tests passed. The environment and dependency checks passed |
+| Core environment without binary reader | 68 tests passed and 10 binary tests skipped |
+| Directory discovery | Shuffled names with spaces, uppercase extensions and subfolders resolved to the correct synthetic beams. Equal-MU candidates required geometric agreement. Ambiguity, duplicate data, missing and extra inputs and wrong geometry were rejected |
+| Paired publication | Changing a file during review, declining the prompt or simulating failure on the second writer left no output pair. An existing explicitly named destination was preserved |
+| Synthetic case with 14,373 snapshots | The new expected and actual plans each had four beams and 472 CPs. Both beam sequences and fraction group sequences matched the corresponding 0.1.0 outputs. The two output series and instance UIDs were distinct |
+| Additional synthetic stress case | Simulated positive MU adjacent to hold endpoints triggered the review prompt. A planted negative actual leaf gap remained negative in the output and appeared in the findings |
+| DICOM IOD check | dicom-validator with DICOM 2026e reported no errors on both channels from both large synthetic cases |
+
+These checks exercise software behavior using generated inputs. The original A5 binaries remain local to the operator. A unique assignment cannot confirm that a particular fraction was recorded. The new outputs have not been tested with the original files, imported into a TPS or run through Provincial Monte Carlo here.
+
+## Historical evidence from 0.1.0
 
 This package extracts the RT Plan reconstruction and trajectory analysis code from dosimetry-toolkit v0.8.0, including the v0.4.0 writer and joint HD120 profile. The historical A5 proxy was produced by the v0.3.2 writer. This release supplies an installable package, manifest workflow, patient-context checks, reviewed export, baseline replay, synthetic fixtures and batch preview. The original project and source DICOM files remain unchanged.
 
-## Results
+### 0.1.0 results
 
 | Check | Observed result |
 |---|---|

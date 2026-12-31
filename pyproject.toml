@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "traj2rp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Offline trajectory log to DICOM RT Plan reconstruction for phantom research"
 readme = "README.md"
 requires-python = ">=3.11"

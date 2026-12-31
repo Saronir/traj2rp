@@ -1,21 +1,32 @@
-# traj2rp 0.1.0
+# traj2rp 0.2.0
 
-Build a one-fraction DICOM RT Plan from the expected or actual channel of matched trajectory logs for offline phantom research. The default proxy uses the reference plan's normalized MU control points. The package also retains the full mapped arrays.
+Build two one-fraction DICOM RT Plans from the expected and actual channels of matched trajectory logs for offline phantom research. Each proxy uses the reference plan's normalized MU control points. The separate preview and replay workflows also retain the full mapped arrays.
 
 **Use only in an isolated nonclinical research environment.** Every exported RP carries `RESEARCH` intent and `UNAPPROVED` status. It can contain real machine names, patient identifiers and treatment beam parameters. Keep it out of clinical charts, treatment queues and delivery systems. No dose calculation, automatic import, network transfer or clinical acceptance is provided.
 
-## Choose the input route
+## Original RP and a folder of binary logs
 
-| Starting material | Install | First action |
-|---|---|---|
-| Local Varian VOSTL v5.0 binary logs | Logs | Create a manifest for the original phantom RP and one binary per beam |
-| Original parser outputs | Core or logs | Supply one `trajectory.npz` and its sibling `summary.json` per beam |
-| Existing toolkit research proxy | Core or logs | Use `match` with the corresponding phantom reference |
-| No data yet | Either | Generate the synthetic demo below |
+In the installed logs environment, give `convert` the two paths. The RP must be the original phantom verification plan from the destination study. The folder must contain one complete binary per beam from a single acquisition. Leave the filenames as recorded.
 
-Use the de-identified verification **RT Plan from the destination study** as the reference. Its CP geometry drives interpolation. Its patient, study, frame and RTSTRUCT references go into the new RP. There is no second association step for new reconstructions. The CT, RTSTRUCT and RTDOSE files are unnecessary for this conversion. The referenced structures and images must be available separately in the destination environment for the intended comparison.
+```bash
+python -m traj2rp convert ~/data/traj2rp/A5/reference.dcm ~/projects/dev/logs/SRS_A5
+```
 
-[Replay the four-beam A5 case](docs/A5.md) · [Input requirements](docs/INPUTS.md) · [Installation](docs/INSTALL.md) · [Automation and Monte Carlo](docs/INTEGRATION.md) · [Verification scope](docs/VERIFICATION.md)
+Read the beam assignments and warnings in your local terminal. If they agree with the phantom record and you accept the experimental mapping, confirm once with `y`. This also acknowledges any displayed hold findings. Press Enter to cancel.
+
+The command creates **`rp-pair/` beside the original RP** and prints the full output paths. Repeating it uses `rp-pair-2/`, `rp-pair-3/`, and so on. Use `--out NEW_DIRECTORY` for a different location.
+
+| File | Contents |
+|---|---|
+| `RP_RESEARCH_TPS_PROXY_expected.dcm` | Machine demand on the original control point grid |
+| `RP_RESEARCH_TPS_PROXY_actual.dcm` | Recorded feedback on the same grid, using its own MU |
+| `conversion.json` | Assignment by beam and file hash, input and output checksums, findings and per-channel numeric readback |
+
+Both RPs contain **one fraction**. Compare per fraction. The two plans inherit the reference patient, study, frame and RTSTRUCT association, with separate new series and instance UIDs. The command reads the logs in place, computes both channels, then publishes both files only after both pass readback. It needs no case JSON, baseline, helper script or separate match step. No dose calculation or import is performed.
+
+The search includes subfolders and case-insensitive `.bin` extensions. It uses MU and geometry, independent of filenames or ordering. Extra, missing, duplicate, incompatible or ambiguously matched logs stop conversion. Choose one delivery folder. If the plan has multiple fraction groups, select one with `--group N`. The matching algorithm cannot establish the acquisition date or fraction identity. The terminal shows local filenames, so keep its output private.
+
+[Four-beam A5 example](docs/A5.md) · [Input requirements](docs/INPUTS.md) · [Installation](docs/INSTALL.md) · [Automation and Monte Carlo](docs/INTEGRATION.md) · [Verification scope](docs/VERIFICATION.md)
 
 ## Linux source install
 
@@ -32,24 +43,28 @@ python -m unittest discover -s tests
 
 If you use Conda, run `conda create -n traj2rp python=3.12 pip -y` and `conda activate traj2rp` in place of the first two commands. Use the same environment for preview and export. For array-only use see [Installation](docs/INSTALL.md).
 
-## A5 replay
+## Other workflows
 
-Use a private working folder outside the checkout. This copy of the four-beam manifest expects the de-identified verification RP as `reference.dcm`. Keep the previously matched expected proxy as `baseline.dcm`. See the [beam mapping and placement guide](docs/A5.md) before copying the logs.
+| Goal | Command |
+|---|---|
+| Two RP files from a binary directory | `convert` |
+| Numeric review for an explicit manifest | `preview` |
+| Compare one channel against a prior matched RP | `replay` |
+| Write one RP from a reviewed preview or replay | `export` |
+| Reassociate an older toolkit proxy with its corresponding phantom reference | `match` |
 
-```bash
-A5="$HOME/data/traj2rp/A5"
-mkdir -p -m 700 "$A5/logs"
-cp -n examples/a5-bin.json "$A5/a5.json"
-# After populating the case folder, verify the beam mapping locally.
-python examples/inspect_logs.py "$A5/logs"
-python -m traj2rp replay "$A5/a5.json" --baseline "$A5/baseline.dcm" --out "$A5/replay-a5"
-```
-
-The expected proxy is the default. Each run needs a fresh output folder. The inspector prints local filenames and numeric summaries. Keep terminal output private if filenames include identifiers.
+The explicit manifest route supports binaries or original parser arrays. The reference plan supplies the grid and study context. The CT, RTSTRUCT and RTDOSE files are unnecessary for conversion. Manage the referenced structures and images separately in the destination environment.
 
 ## Five-minute synthetic exercise
 
-Run the commands below in the activated environment. Each output must be a new directory.
+In the logs environment, try the two-path workflow in a scratch folder.
+
+```bash
+python -m traj2rp demo --out sample
+python -m traj2rp convert sample/reference.dcm sample/logs
+```
+
+The following separate exercise uses parser arrays and works in either environment. Each output must be a new directory.
 
 ```bash
 python -m traj2rp demo --out demo
@@ -71,7 +86,7 @@ python -m traj2rp replay demo/bin.json --baseline demo/output/RP_RESEARCH_TPS_PR
 
 The demo uses generated records, a fictitious machine and a placeholder RTSTRUCT reference. Keep the demo local. Use `demo --large --out large` for 14,373 synthetic snapshots and 472 reference CPs.
 
-## Local case
+## Explicit manifest workflow
 
 1. Place the original verification RP in a private working folder. Run `python -m traj2rp init reference.dcm --out case.json` there. For parser folders add `--format npz`. Specify `--group N` when there are multiple groups.
 2. Edit `case.json`. Verify each **DICOM BeamNumber** against the delivery record. Relative paths resolve from the JSON file. Log filenames and couch labels alone do not establish identity.

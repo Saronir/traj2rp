@@ -1,4 +1,4 @@
-"""Manifest-driven reconstruction, with a deterministic preview before DICOM export."""
+"""Shared reconstruction, review and numeric DICOM readback for either input route."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def publication(destination):
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".traj2rp-", dir=out.parent) as tmp:
         stage = Path(tmp) / "results"
-        stage.mkdir()
+        stage.mkdir(mode=0o700)
         yield stage
         if os.path.lexists(out):
             raise ValueError("Output appeared during processing. No overwrite.")
@@ -94,7 +94,7 @@ class Run:
             dump({**self.review, "artifacts": hashes}), encoding="utf-8"
         )
 
-    def write_rp(self, stage):
+    def write_rp(self, stage, *, used_uids=None):
         kind, grid = self.review["kind"], self.review["grid"]
         ds = compose_full(
             self.source, self.case.group, self.order, self.plans, self.metadata, self.selected, kind
@@ -113,22 +113,37 @@ class Run:
         dest = stage / name
         save_research_dicom(ds, dest)
         del ds
-        check = self.validate(read_plan(dest))
+        written = read_plan(dest)
+        check = self.validate(written)
+        if used_uids is not None:
+            ids = {written.SOPInstanceUID, written.SeriesInstanceUID}
+            if used_uids.intersection(ids):
+                raise ValueError("Paired RPs must have distinct series and instance UIDs")
+            used_uids.update(ids)
         self.unchanged()
         return {"output": name, "output_sha256": digest(dest), "roundtrip": check}
 
 
 def build(case_path, kind="expected", grid="proxy"):
     """Compute one explicitly selected channel, retaining both full-resolution channels."""
-    if kind not in ("expected", "actual") or grid not in ("proxy", "full"):
+    return build_channels(parse_case(case_path), (kind,), grid)[kind]
+
+
+def build_channels(case, kinds, grid="proxy"):
+    """Run the full joint fit once so both channels share exactly the same inputs."""
+    if not set(kinds) <= {"expected", "actual"} or grid not in ("proxy", "full"):
         raise ValueError("Invalid channel or grid")
-    case = parse_case(case_path)
     hashes = case.fingerprints()
     source = reference(case.plan)
     profile = read_profile(PROFILE)
-    order, plans, meta, raw, reports, _, joint = prepare_full(
-        source, case.group, case.logs, profile
-    )
+    prepared = prepare_full(source, case.group, case.logs, profile)
+    return {
+        kind: _select_channel(case, hashes, source, profile, prepared, kind, grid) for kind in kinds
+    }
+
+
+def _select_channel(case, hashes, source, profile, prepared, kind, grid):
+    order, plans, meta, raw, reports, _, joint = prepared
     fractions = int(validate_plan(source)[1][case.group].NumberOfFractionsPlanned)
     if fractions < 1:
         raise ValueError("Reference fraction count must be positive")
@@ -218,7 +233,7 @@ def build(case_path, kind="expected", grid="proxy"):
         "input_sha256": {
             "source_plan": hashes["reference"],
             "profile": hashes["mapping"],
-            "manifest": hashes["case"],
+            **({"manifest": hashes["case"]} if "case" in hashes else {}),
         },
     }
     binary = any(p.suffix.lower() == ".bin" for p in case.logs.values())

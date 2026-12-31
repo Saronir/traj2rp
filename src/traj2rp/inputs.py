@@ -1,4 +1,4 @@
-"""File boundaries for the observed v5 HD120 layout. No discovery or filename matching."""
+"""File boundaries for the observed v5 HD120 layout and explicit case manifests."""
 
 from __future__ import annotations
 
@@ -189,17 +189,15 @@ def read_trajectory(path):
 
 @dataclass(frozen=True)
 class Case:
-    path: Path
+    path: Path | None  # Directory conversion assigns the logs in memory.
     plan: Path
     group: int
     logs: dict[int, Path]
 
     def fingerprints(self):
-        result = {
-            "case": digest(self.path),
-            "reference": digest(self.plan),
-            "mapping": digest(PROFILE),
-        }
+        result = {"reference": digest(self.plan), "mapping": digest(PROFILE)}
+        if self.path is not None:
+            result["case"] = digest(self.path)
         for number, path in self.logs.items():
             result[f"beam_{number}"] = digest(path)
             if path.suffix.lower() == ".npz":
@@ -252,17 +250,23 @@ def parse_case(path):
     return Case(path, resolve(job["reference_plan"]), fg, logs)
 
 
-def init_case(plan, out, group=None, fmt="bin"):
-    plan, out = Path(plan).resolve(strict=True), Path(out).absolute()
-    d = reference(plan)
+def select_group(d, group=None):
     _, groups = validate_plan(d)
     if group is None and len(groups) == 1:
         group = next(iter(groups))
-    if group not in groups:
+    if group not in groups or group < 1:
         raise ValueError(f"Select a fraction group with --group from {sorted(groups)}")
     beams = indexed(groups[group].ReferencedBeamSequence, "ReferencedBeamNumber")
     if len(beams) < 2:
         raise ValueError("Joint mapping requires at least two beams")
+    if min(beams) < 1:
+        raise ValueError("Expected positive beam numbers")
+    return group, beams
+
+
+def init_case(plan, out, group=None, fmt="bin"):
+    plan, out = Path(plan).resolve(strict=True), Path(out).absolute()
+    group, beams = select_group(reference(plan), group)
     try:
         rel = Path(os.path.relpath(plan, out.parent)).as_posix()
     except ValueError:
